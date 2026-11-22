@@ -1,16 +1,37 @@
 import { createClient } from '@supabase/supabase-js';
 
-const url = import.meta.env.VITE_SUPABASE_URL;
-const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const demoMode =
+  import.meta.env.VITE_DEMO_MODE === 'true';
 
-if (!url || !anonKey) {
-  console.warn('Faltan VITE_SUPABASE_URL o VITE_SUPABASE_ANON_KEY. Revisa tu archivo .env.');
+const configuredUrl =
+  import.meta.env.VITE_SUPABASE_URL;
+
+const configuredAnonKey =
+  import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+const url =
+  configuredUrl ||
+  (demoMode ? 'http://localhost:54321' : '');
+
+const anonKey =
+  configuredAnonKey ||
+  (demoMode ? 'demo-anon-key' : '');
+
+if (!demoMode && (!configuredUrl || !configuredAnonKey)) {
+  console.warn(
+    'Faltan VITE_SUPABASE_URL o ' +
+      'VITE_SUPABASE_ANON_KEY. Revisa tu archivo .env.'
+  );
 }
 
-export const supabase = createClient(url || '', anonKey || '', {
-  auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-    detectSessionInUrl: true
+export const supabase = createClient(
+  url,
+  anonKey,
+  {
+    auth: {
+      persistSession: !demoMode,
+      autoRefreshToken: !demoMode,
+      detectSessionInUrl: !demoMode
+    }
   }
-});
+);

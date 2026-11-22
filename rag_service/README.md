@@ -41,6 +41,23 @@ Abre `http://localhost:8000/docs`. Inicia la web desde otra terminal con `npm ru
 
 La primera indexación puede descargar el modelo gratuito de embeddings. Un administrador o kinesiólogo debe usar `POST /api/index`; luego el chat estará disponible en `POST /api/chat`.
 
+## Demostración de predicción con IA
+
+El endpoint `POST /api/predict` ejecuta un Random Forest entrenado con datos sintéticos reproducibles. Es una prueba académica de integración y no un modelo clínicamente validado.
+
+En Swagger, usa un usuario de demostración con rol `kinesiologo` o `admin` y envía:
+
+```json
+{
+  "session_id": "sesion-001",
+  "sensor_1": 0.82,
+  "sensor_2": 0.65,
+  "sensor_3": 0.91
+}
+```
+
+Los tres sensores usan valores normalizados entre 0 y 1. La respuesta informa la probabilidad estimada de éxito, la confianza, el identificador de la predicción y la versión del modelo. La decisión final siempre corresponde al kinesiólogo.
+
 ## Pruebas
 
 ```powershell
