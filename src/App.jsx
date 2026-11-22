@@ -22,6 +22,7 @@ import Users from './pages/Users';
 import Rewards from './pages/Rewards';
 import PatientHelp from './pages/PatientHelp';
 import Assistant from './pages/Assistant';
+import Predictor from './pages/Predictor';
 
 
 const DEMO_MODE =
@@ -49,7 +50,7 @@ const DEMO_ROLE = allowedDemoRoles.includes(
 
 const demoProfile = {
   id: DEMO_USER_ID,
-  full_name: 'Paciente de demostración',
+  full_name: 'Usuario de demostración',
   role: DEMO_ROLE,
   active: true
 };
@@ -327,6 +328,22 @@ export default function App() {
               <Assistant
                 profile={profile}
               />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/predictor"
+          element={
+            <ProtectedRoute
+              session={session}
+              profile={profile}
+              roles={[
+                'admin',
+                'kinesiologo'
+              ]}
+            >
+              <Predictor />
             </ProtectedRoute>
           }
         />

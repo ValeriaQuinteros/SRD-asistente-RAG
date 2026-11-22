@@ -4,6 +4,7 @@ import {
   Accessibility,
   Activity,
   Award,
+  BrainCircuit,
   ClipboardList,
   Dumbbell,
   HelpCircle,
@@ -71,6 +72,7 @@ export default function Layout({ profile }) {
     { to: '/exercises', label: 'Ejercicios', icon: Dumbbell, roles: ['admin', 'kinesiologo'] },
     { to: '/assignments', label: 'Asignaciones', icon: ClipboardList, roles: ['admin', 'kinesiologo'] },
     { to: '/sessions', label: 'Sesiones', icon: Activity, roles: ['admin', 'kinesiologo'] },
+    { to: '/predictor', label: 'Predictor IA', icon: BrainCircuit, roles: ['admin', 'kinesiologo'] },
     { to: '/assistant', label: 'Asistente IA', icon: MessageCircleMore, roles: ['admin', 'kinesiologo'] }
   ].filter((item) => item.roles.includes(profile?.role));
 

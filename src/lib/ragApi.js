@@ -62,8 +62,14 @@ async function authenticatedRequest(
     .catch(() => ({}));
 
   if (!response.ok) {
+    const detail = Array.isArray(payload.detail)
+      ? payload.detail
+          .map((item) => item.msg)
+          .join('. ')
+      : payload.detail;
+
     throw new Error(
-      payload.detail ||
+      detail ||
         'No fue posible comunicarse con SRD Assist.'
     );
   }
@@ -93,6 +99,32 @@ export function rebuildAssistantIndex() {
     '/api/index',
     {
       method: 'POST'
+    }
+  );
+}
+
+export function predictSessionSuccess({
+  sessionId,
+  cumplimientoPct,
+  repeticionesValidasPct,
+  dolor,
+  mejoraTempranaPuntos
+}) {
+  return authenticatedRequest(
+    '/api/predict',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        session_id: sessionId,
+        cumplimiento_pct: Number(cumplimientoPct),
+        repeticiones_validas_pct: Number(
+          repeticionesValidasPct
+        ),
+        dolor_0_10: Number(dolor),
+        mejora_temprana_puntos: Number(
+          mejoraTempranaPuntos
+        )
+      })
     }
   );
 }
