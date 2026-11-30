@@ -15,6 +15,12 @@ class Settings(BaseSettings):
     ollama_model: str = "llama3.2:3b"
     embedding_model: str = "nomic-embed-text"
 
+    llm_provider: str = "ollama"
+    embedding_provider: str = "ollama"
+    aws_region: str = "us-east-1"
+    bedrock_model_id: str = "amazon.nova-lite-v1:0"
+    bedrock_embedding_model_id: str = "amazon.titan-embed-text-v2:0"
+
     chroma_path: str = str(BASE_DIR / "vectorstore")
     allowed_origins: str = "http://localhost:5173"
     top_k: int = 4

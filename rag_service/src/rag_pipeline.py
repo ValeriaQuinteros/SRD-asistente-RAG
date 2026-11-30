@@ -2,20 +2,17 @@ from pathlib import Path
 
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
-from langchain_ollama import OllamaEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from .document_loader import load_documents
 from .settings import Settings
+from .llm_factory import build_embeddings
 
 
 class RAGPipeline:
     def __init__(self, settings: Settings):
         self.settings = settings
-        self.embeddings = OllamaEmbeddings(
-            model=settings.embedding_model,
-            base_url=settings.ollama_base_url,
-        )
+        self.embeddings = build_embeddings(settings)
         self.vectorstore = Chroma(
             collection_name="srd_assist",
             embedding_function=self.embeddings,

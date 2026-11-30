@@ -4,8 +4,6 @@ import uuid
 from functools import lru_cache
 
 from langchain_core.documents import Document
-from langchain_ollama import ChatOllama
-
 from .guardrails import deterministic_intent
 from .long_term_memory import LongTermMemory
 from .memory import ConversationMemory
@@ -23,6 +21,7 @@ from .schemas import (
 from .settings import Settings, get_settings
 from .tools import build_agent_tools
 from .trace_logger import write_trace
+from .llm_factory import build_chat_model
 
 
 def _message_text(message) -> str:
@@ -32,11 +31,7 @@ def _message_text(message) -> str:
 class SRDAssistAgent:
     def __init__(self, settings: Settings):
         self.settings = settings
-        self.llm = ChatOllama(
-            model=settings.ollama_model,
-            base_url=settings.ollama_base_url,
-            temperature=0,
-        )
+        self.llm = build_chat_model(settings)
         self.rag = RAGPipeline(settings)
         self.memory = ConversationMemory(
             database_path=settings.memory_path,
