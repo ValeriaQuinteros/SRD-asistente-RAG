@@ -1,0 +1,26 @@
+{
+  "version_modelo": "srd-sintetico-v1",
+  "datos": "sinteticos",
+  "version_scikit_learn": "1.7.2",
+  "umbral": 0.5,
+  "entradas": {
+    "cumplimiento_pct": [
+      0,
+      100
+    ],
+    "repeticiones_validas_pct": [
+      0,
+      100
+    ],
+    "dolor_0_10": [
+      0,
+      10
+    ],
+    "mejora_temprana_puntos": [
+      -10,
+      25
+    ]
+  },
+  "casos_entrenamiento": 960,
+  "casos_prueba": 240
+}
