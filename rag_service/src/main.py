@@ -1,9 +1,13 @@
+import logging
+import os
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Annotated
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 
 from .agent import SRDAssistAgent, get_agent
 from .auth import current_user
@@ -23,6 +27,25 @@ from .settings import get_settings
 
 
 settings = get_settings()
+logger = logging.getLogger("uvicorn.error")
+
+
+def _build_startup_index() -> int:
+    return get_agent().rag.build_index(reset=False)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if os.getenv("SRD_INDEX_ON_STARTUP", "").strip() == "1":
+        chunks = await run_in_threadpool(_build_startup_index)
+        if chunks <= 0:
+            raise RuntimeError(
+                "No se indexaron documentos al iniciar SRD Assist."
+            )
+        logger.info("Índice SRD listo: %s fragmentos indexados.", chunks)
+
+    yield
+
 
 app = FastAPI(
     title="SRD Assist API",
@@ -31,6 +54,7 @@ app = FastAPI(
         "API para asistencia documental y predicción del éxito "
         "de sesiones de rehabilitación."
     ),
+    lifespan=lifespan,
 )
 
 app.add_middleware(

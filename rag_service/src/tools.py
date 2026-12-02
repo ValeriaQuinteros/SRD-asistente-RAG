@@ -86,6 +86,8 @@ def build_agent_tools(
     rag: RAGPipeline,
     user: UserContext,
     token: str | None,
+    *,
+    intent: str | None = None,
 ) -> list[BaseTool]:
     """
     Crea herramientas vinculadas al usuario autenticado.
@@ -93,6 +95,10 @@ def build_agent_tools(
     El LLM puede seleccionar las herramientas, pero no recibe permisos
     para cambiar el rol, el token ni el identificador del usuario.
     """
+    source_type = {
+        "INTERNAL": "internal",
+        "EXTERNAL": "external",
+    }.get(intent)
 
     @tool(
         "consultar_documentos",
@@ -107,7 +113,11 @@ def build_agent_tools(
         frecuentes y orientaciones generales.
         """
         safe_query = _clean_text(query, 500)
-        documents = rag.retrieve(safe_query, user.role)
+        documents = rag.retrieve(
+            safe_query,
+            user.role,
+            source_type=source_type,
+        )
 
         result = {
             "tool": "consultar_documentos",

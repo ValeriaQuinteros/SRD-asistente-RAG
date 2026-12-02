@@ -69,6 +69,9 @@ def deterministic_intent(question: str) -> str:
         "repeticiones",
         "asignado",
         "ejercicio",
+        "srd assist",
+        "protocolo srd",
+        "protocolo informativo srd",
     )
     external_terms = (
         "recomendacion general",

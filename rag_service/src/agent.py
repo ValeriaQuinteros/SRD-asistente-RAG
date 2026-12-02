@@ -1,10 +1,14 @@
 import json
+import re
 import time
 import uuid
 from functools import lru_cache
 
 from langchain_core.documents import Document
-from .guardrails import deterministic_intent
+
+from .faq_responses import obtener_fuentes, obtener_respuesta
+from .guardrails import deterministic_intent, rejection_for
+from .llm_factory import build_chat_model
 from .long_term_memory import LongTermMemory
 from .memory import ConversationMemory
 from .orchestrator import AgentOrchestrator
@@ -21,7 +25,6 @@ from .schemas import (
 from .settings import Settings, get_settings
 from .tools import build_agent_tools
 from .trace_logger import write_trace
-from .llm_factory import build_chat_model
 
 
 def _message_text(message) -> str:
@@ -54,10 +57,7 @@ class SRDAssistAgent:
 
         try:
             result = (INTENT_PROMPT | self.llm).invoke(
-                {
-                    "question": question,
-                    "role": role,
-                }
+                {"question": question, "role": role}
             )
             payload = json.loads(
                 _message_text(result)
@@ -74,11 +74,11 @@ class SRDAssistAgent:
                 "UNAUTHORIZED_DATA",
                 "AMBIGUOUS",
             }
-            return (
-                category
-                if category in valid_categories
-                else safe_intent
-            )
+
+            if safe_intent == "COMBINED" and category in ("INTERNAL", "EXTERNAL"):
+                return "COMBINED"
+
+            return category if category in valid_categories else safe_intent
         except Exception:
             return safe_intent
 
@@ -110,9 +110,7 @@ class SRDAssistAgent:
                 query=request.question,
                 limit=3,
             )
-            return self.long_term_memory.format_for_prompt(
-                memories
-            )
+            return self.long_term_memory.format_for_prompt(memories)
         except Exception:
             # La memoria semántica no debe impedir la respuesta.
             return "Sin recuerdos relevantes."
@@ -144,11 +142,7 @@ class SRDAssistAgent:
             # La memoria semántica no debe impedir la respuesta.
             pass
 
-    def rewrite(
-        self,
-        question: str,
-        history: list[ChatMessage],
-    ) -> str:
+    def rewrite(self, question: str, history: list[ChatMessage]) -> str:
         if not history:
             return question
 
@@ -159,10 +153,7 @@ class SRDAssistAgent:
 
         try:
             result = (REWRITE_PROMPT | self.llm).invoke(
-                {
-                    "history": history_text,
-                    "question": question,
-                }
+                {"history": history_text, "question": question}
             )
             return _message_text(result).strip()
         except Exception:
@@ -171,50 +162,30 @@ class SRDAssistAgent:
     @staticmethod
     def format_context(documents: list[Document]) -> str:
         return "\n\n".join(
-            (
-                f"[S{index}] "
-                f"{document.metadata.get('title', 'Fuente')}\n"
-                f"{document.page_content}"
-            )
-            for index, document in enumerate(
-                documents,
-                start=1,
-            )
+            f"[S{index}] "
+            f"{document.metadata.get('title', 'Fuente')}\n"
+            f"{document.page_content}"
+            for index, document in enumerate(documents, start=1)
         )
 
     @staticmethod
-    def sources(
-        documents: list[Document],
-    ) -> list[SourceItem]:
+    def sources(documents: list[Document]) -> list[SourceItem]:
         items = []
-
         for document in documents:
-            excerpt = " ".join(
-                document.page_content.split()
-            )[:240]
-
+            excerpt = " ".join(document.page_content.split())[:240]
             items.append(
                 SourceItem(
-                    title=document.metadata.get(
-                        "title",
-                        "Fuente sin título",
-                    ),
-                    source_type=document.metadata.get(
-                        "source_type",
-                        "internal",
-                    ),
+                    title=document.metadata.get("title", "Fuente sin título"),
+                    source_type=document.metadata.get("source_type", "internal"),
                     location=document.metadata.get("location"),
                     url=document.metadata.get("url"),
                     excerpt=excerpt,
                 )
             )
-
         return items
 
     @staticmethod
-    def documents_from_tool_result(
-        tool_result: dict | None,
-    ) -> list[Document]:
+    def documents_from_tool_result(tool_result: dict | None) -> list[Document]:
         if not tool_result:
             return []
 
@@ -228,20 +199,13 @@ class SRDAssistAgent:
                 Document(
                     page_content=content,
                     metadata={
-                        "title": item.get(
-                            "title",
-                            "Fuente sin título",
-                        ),
-                        "source_type": item.get(
-                            "source_type",
-                            "internal",
-                        ),
+                        "title": item.get("title", "Fuente sin título"),
+                        "source_type": item.get("source_type", "internal"),
                         "location": item.get("location"),
                         "url": item.get("url"),
                     },
                 )
             )
-
         return documents
 
     async def answer(
@@ -253,21 +217,53 @@ class SRDAssistAgent:
         started = time.perf_counter()
         trace_id = str(uuid.uuid4())
 
-        intent = self.classify(
-            request.question,
-            user.role,
-        )
+        faq_answer = obtener_respuesta(request.question)
+
+        if faq_answer and not rejection_for(
+            deterministic_intent(request.question)
+        ):
+            faq_sources = [
+                SourceItem(**item)
+                for item in obtener_fuentes(request.question)
+            ]
+            self.save_exchange(request, user, faq_answer)
+            elapsed = int((time.perf_counter() - started) * 1000)
+
+            write_trace(
+                self.settings.data_path.parent / "evidence",
+                trace_id,
+                user,
+                "FAQ",
+                [item.title for item in faq_sources],
+                elapsed,
+            )
+
+            return ChatResponse(
+                answer=faq_answer,
+                sources=faq_sources,
+                warning=(
+                    "Respuesta general predefinida. "
+                    "Sigue las indicaciones de tu kinesiólogo."
+                ),
+                trace=TraceInfo(
+                    trace_id=trace_id,
+                    intent="FAQ",
+                    rewritten_query=request.question,
+                    retrieved_documents=len(faq_sources),
+                    elapsed_ms=elapsed,
+                ),
+            )
+
+        intent = self.classify(request.question, user.role)
 
         tools = build_agent_tools(
             settings=self.settings,
             rag=self.rag,
             user=user,
             token=token,
+            intent=intent,
         )
-        orchestrator = AgentOrchestrator(
-            tools=tools,
-            max_actions=4,
-        )
+        orchestrator = AgentOrchestrator(tools=tools, max_actions=4)
 
         orchestration = await orchestrator.run(
             question=request.question,
@@ -279,12 +275,9 @@ class SRDAssistAgent:
         tool_result = orchestration.get("tool_result") or {}
 
         if route == "blocked":
-            elapsed = int(
-                (time.perf_counter() - started) * 1000
-            )
+            elapsed = int((time.perf_counter() - started) * 1000)
             answer = orchestration.get("answer") or (
-                "No puedo completar esta solicitud porque "
-                "no está autorizada."
+                "No puedo completar esta solicitud porque no está autorizada."
             )
             warning = orchestration.get("warning")
             self.save_exchange(request, user, answer)
@@ -302,13 +295,8 @@ class SRDAssistAgent:
                 ),
             )
 
-        if route in {
-            "error",
-            "action_limit_reached",
-        }:
-            elapsed = int(
-                (time.perf_counter() - started) * 1000
-            )
+        if route in {"error", "action_limit_reached"}:
+            elapsed = int((time.perf_counter() - started) * 1000)
             answer = (
                 "No fue posible completar la consulta "
                 "con las herramientas disponibles."
@@ -332,17 +320,11 @@ class SRDAssistAgent:
                 ),
             )
 
-        if (
-            selected_tool == "registrar_solicitud"
-            and route == "success"
-        ):
-            elapsed = int(
-                (time.perf_counter() - started) * 1000
-            )
+        if selected_tool == "registrar_solicitud" and route == "success":
+            elapsed = int((time.perf_counter() - started) * 1000)
             answer = tool_result.get(
                 "message",
-                "La solicitud quedó registrada para "
-                "revisión del kinesiólogo.",
+                "La solicitud quedó registrada para revisión del kinesiólogo.",
             )
             self.save_exchange(request, user, answer)
 
@@ -368,22 +350,12 @@ class SRDAssistAgent:
                 ),
             )
 
-        documents = self.documents_from_tool_result(
-            tool_result
-        )
+        documents = self.documents_from_tool_result(tool_result)
 
         if route == "insufficient_evidence" or not documents:
-            elapsed = int(
-                (time.perf_counter() - started) * 1000
-            )
-            answer = (
-                "No encontré antecedentes suficientes "
-                "en las fuentes autorizadas."
-            )
-            warning = (
-                "Consulta a tu kinesiólogo si necesitas "
-                "orientación clínica."
-            )
+            elapsed = int((time.perf_counter() - started) * 1000)
+            answer = "No encontré antecedentes suficientes en las fuentes autorizadas."
+            warning = "Consulta a tu kinesiólogo si necesitas orientación clínica."
             self.save_exchange(request, user, answer)
 
             return ChatResponse(
@@ -400,21 +372,13 @@ class SRDAssistAgent:
             )
 
         history = self.load_history(request, user)
-        long_term_context = self.load_long_term_context(
-            request,
-            user,
-        )
-        rewritten = self.rewrite(
-            request.question,
-            history,
-        )
+        long_term_context = self.load_long_term_context(request, user)
+        rewritten = self.rewrite(request.question, history)
 
         history_text = (
             "\n".join(
                 f"{message.role}: {message.content}"
-                for message in history[
-                    -self.settings.memory_window_size :
-                ]
+                for message in history[-self.settings.memory_window_size :]
             )
             or "Sin historial"
         )
@@ -440,13 +404,26 @@ class SRDAssistAgent:
         answer = _message_text(result).strip()
 
         warning = None
-        if self.settings.enable_llm_verifier:
+        citations = re.findall(r"\[S([0-9]+)\]", answer)
+        valid_citation_ids = {
+            str(index) for index in range(1, len(documents) + 1)
+        }
+
+        if not citations or any(
+            citation not in valid_citation_ids for citation in citations
+        ):
+            answer = (
+                "No pude generar una respuesta con citas válidas. "
+                "Puedes revisar las fuentes recuperadas o reformular la consulta."
+            )
+            warning = (
+                "La respuesta generada se descartó porque no incluía "
+                "citas válidas a las fuentes recuperadas."
+            )
+        elif self.settings.enable_llm_verifier:
             try:
                 checked = (VERIFY_PROMPT | self.llm).invoke(
-                    {
-                        "context": context,
-                        "answer": answer,
-                    }
+                    {"context": context, "answer": answer}
                 )
                 verification = json.loads(
                     _message_text(checked)
@@ -464,18 +441,15 @@ class SRDAssistAgent:
                         "no fue posible comprobar su respaldo."
                     )
                     warning = (
-                        "La validación de seguridad rechazó "
-                        "la respuesta generada."
+                        "La validación de seguridad rechazó la respuesta generada."
                     )
             except Exception:
                 warning = (
-                    "La verificación automática no estuvo "
-                    "disponible; revisa las fuentes mostradas."
+                    "La verificación automática no estuvo disponible; "
+                    "revisa las fuentes mostradas."
                 )
 
-        elapsed = int(
-            (time.perf_counter() - started) * 1000
-        )
+        elapsed = int((time.perf_counter() - started) * 1000)
         source_items = self.sources(documents)
 
         self.save_exchange(request, user, answer)

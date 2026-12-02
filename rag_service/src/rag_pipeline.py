@@ -5,8 +5,8 @@ from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from .document_loader import load_documents
-from .settings import Settings
 from .llm_factory import build_embeddings
+from .settings import Settings
 
 
 class RAGPipeline:
@@ -25,6 +25,7 @@ class RAGPipeline:
                 self.vectorstore.delete_collection()
             except ValueError:
                 pass
+
             self.vectorstore = Chroma(
                 collection_name="srd_assist",
                 embedding_function=self.embeddings,
@@ -38,13 +39,30 @@ class RAGPipeline:
             separators=["\n## ", "\n### ", "\n\n", "\n", ". ", " "],
         )
         chunks = splitter.split_documents(documents)
+
         if chunks:
-            ids = [f"{Path(d.metadata['source']).stem}-{index}" for index, d in enumerate(chunks)]
+            ids = [
+                f"{Path(document.metadata['source']).stem}-{index}"
+                for index, document in enumerate(chunks)
+            ]
             self.vectorstore.add_documents(chunks, ids=ids)
+
         return len(chunks)
 
-    def retrieve(self, query: str, role: str) -> list[Document]:
-        results = self.vectorstore.similarity_search(query, k=max(self.settings.top_k * 2, 6))
+    def retrieve(
+        self, query: str, role: str, source_type: str | None = None
+    ) -> list[Document]:
+        candidate_count = max(self.settings.top_k * 2, 6)
+
+        if source_type is None:
+            results = self.vectorstore.similarity_search(query, k=candidate_count)
+        else:
+            results = self.vectorstore.similarity_search(
+                query,
+                k=candidate_count,
+                filter={"source_type": source_type},
+            )
+
         allowed = []
         for document in results:
             roles = document.metadata.get("allowed_roles", "").split(",")
@@ -52,4 +70,5 @@ class RAGPipeline:
                 allowed.append(document)
             if len(allowed) == self.settings.top_k:
                 break
+
         return allowed
